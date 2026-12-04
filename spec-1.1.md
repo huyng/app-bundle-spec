@@ -43,7 +43,7 @@ Apps are installed within a scope: either system-wide or on a per-user basis.
 ```
 
 ::: note
-**The interiors of `contents/` and `data/` are conventions, not requirements.** The files shown under each are only examples of a typical shape. Three facts about `contents/` are normative: it exists, nothing in it is written at runtime, and if `app.toml` declares an `entrypoint` that path resolves to an executable file inside it. The `bin/`, `lib/`, `resources/` split is the recommended shape for bundles that need it, and nothing outside the app may depend on it.
+**The interiors of `contents/` and `data/` are conventions, not requirements.** The files shown under each are only examples of a typical shape. Three facts about `contents/` are normative: it exists, nothing in it is written at runtime, and if `app.toml` declares `entry_points`, each of those paths resolves to an executable file inside it. The `bin/`, `lib/`, `resources/` split is the recommended shape for bundles that need it, and nothing outside the app may depend on it.
 :::
 
 - `app.toml` is at the root because it describes the root. It is replaced on upgrade ([§7](#s7)) and is never written at runtime.
@@ -111,12 +111,14 @@ The manifest describes the root, so the copy that ships is not always the copy t
 ::: table
 | Field | Type | Description |
 | --- | --- | --- |
-| `entrypoint` | string | Path to the executable, relative to `contents/`. MUST resolve to an executable file. It runs in the foreground ([§5](#s5)). A bundle that declares none is installed but has nothing runnable. |
+| `entry_points` | array of strings | Executables, each a path relative to `contents/`. Each MUST resolve to an executable file, and each runs in the foreground ([§5](#s5)). No two may share a file name. A bundle that declares none, or an empty list, is installed but has nothing runnable. |
 | `icon` | string | Path to an icon, relative to `contents/`. |
 | `description` | string | Short description. |
 | `license` | string | SPDX license identifier. |
 | `homepage` | string | URL. |
 :::
+
+`entry_points` is a list rather than a single choice: one app may offer a daemon and a client, or a tool and a wrapper, and position in the list carries no preference. Each entry runs the same way (§5) and may be a native executable, a script with an interpreter directive, or a launcher ([§5.1](#s5.1)). File names MUST be unique across the list, because that is all a host presenting them has to tell them apart by.
 
 ### 2.3 Identity (`id`)
 
@@ -131,7 +133,7 @@ The manifest describes the root, so the copy that ships is not always the copy t
 id = "org.example.notepad"
 name = "Notepad"
 version = "1.2.0"
-entrypoint = "bin/notepad"
+entry_points = ["bin/notepad"]
 icon = "resources/icon.svg"
 ```
 
@@ -139,16 +141,16 @@ icon = "resources/icon.svg"
 id = "org.example.monitord"
 name = "monitord"
 version = "0.4.2"
-entrypoint = "bin/monitord"
+entry_points = ["bin/monitord", "bin/monitorctl"]
 ```
 
 Both are confined.
 
 Both declare a `version` because they are installed roots. The same manifest in a source tree may leave the line out and let the installer fill it in.
 
-The format does not distinguish app types. Desktop apps, command-line tools, and daemons use the same manifest and the same layout. How `entrypoint` is run — interactively, supervised, socket-activated — is outside this specification.
+The format does not distinguish app types. Desktop apps, command-line tools, and daemons use the same manifest and the same layout. How an entry point is run — interactively, supervised, socket-activated — is outside this specification.
 
-`entrypoint` may be a native executable, a script with an interpreter directive, or a launcher that sets up an interpreted runtime and `exec`s the interpreter. The manifest does not distinguish these; the launcher is the sanctioned mechanism ([§5.1](#s5.1)).
+An entry point may be a launcher that sets up an interpreted runtime and `exec`s the interpreter. The manifest does not distinguish that from a native executable; the launcher is the sanctioned mechanism ([§5.1](#s5.1)).
 
 ### 2.5 The version is not a compatibility signal
 
@@ -157,7 +159,7 @@ The format does not distinguish app types. Desktop apps, command-line tools, and
 
 ## 3. Runtime path resolution
 
-The app root is derived, not configured. An installed app always knows where it is, because its entrypoint is inside `contents/` ([§11.1](#s11.1)): the root is the nearest ancestor of the entrypoint's own real location that holds `app.toml`. Nothing needs to be passed in and nothing needs to be compiled in.
+The app root is derived, not configured. An installed app always knows where it is, because its entry points are inside `contents/` ([§11.1](#s11.1)): the root is the nearest ancestor of the entry point's own real location that holds `app.toml`. Nothing needs to be passed in and nothing needs to be compiled in.
 
 1. `$APP_ROOT`, when set and non-empty, is the app root. The app MUST resolve symlinks and use the real path, and MUST fail with a clear message when that path holds no `app.toml`. An invented root would scatter the app's writes into an unrelated directory.
 2. Otherwise the app root is the nearest ancestor of the running program's real location that holds `app.toml`. A native executable starts from `/proc/self/exe` or its equivalent. An interpreted app starts from its own resolved location: the launcher walks up from its real path and exports `$APP_ROOT` ([§5.1](#s5.1)), or the code does the same from its module's resolved path. If no ancestor holds `app.toml`, the app MUST fail with a clear message rather than fall back to a guess.
@@ -179,7 +181,7 @@ These four are the whole of the specification's environment. Each is an absolute
 ::: table mono
 | Variable | Sets | When unset |
 | --- | --- | --- |
-| `$APP_ROOT` | the app root | derived from the entrypoint's real location ([§3](#s3)) |
+| `$APP_ROOT` | the app root | derived from the entry point's real location ([§3](#s3)) |
 | `$APP_DATA_DIR` | `data/` | `<app-root>/data/` |
 | `$APP_CACHE_DIR` | `cache/` | `<app-root>/cache/` |
 | `$APP_RUN_DIR` | `run/` | `<app-root>/run/` |
@@ -230,11 +232,11 @@ Apps SHOULD centralize path logic in one small module:
 - `contents_dir()` — `app_root()/contents/`.
 - `data_dir()`, `cache_dir()`, `run_dir()` — per [§4](#s4), created on demand with the modes of [§1.3](#s1.3).
 
-`entrypoint` runs in the foreground. Apps MUST NOT self-daemonize (no fork/setsid/double-fork).
+Each entry point runs in the foreground. Apps MUST NOT self-daemonize (no fork/setsid/double-fork).
 
 ### 5.1 Launchers
 
-An interpreted app ships a launcher at `entrypoint`. The launcher is a script with an interpreter directive, owned by the app, and is responsible for:
+An interpreted app ships a launcher at one of its entry points. The launcher is a script with an interpreter directive, owned by the app, and is responsible for:
 
 - deriving `APP_ROOT` from its own resolved path when it is not already set;
 - putting `contents/lib/` on the runtime's search path;
@@ -251,9 +253,9 @@ Installation produces a conforming app root ([§1](#s1)). How the installed file
 
 - The app's files go in `contents/`; the manifest goes at the root. Because manifest paths resolve relative to `contents/` ([§2](#s2)), a source tree whose manifest sits beside its files is installed by moving the manifest up to the root and the rest down into `contents/`. That is the only transform a minimal installer needs.
 - An installer MAY generate fields the source tree could not know. `version` is the usual case: it is normally the revision that was installed ([§2.1](#s2.1)).
-- An installer SHOULD check the result before declaring it installed: `app.toml` present at the root with valid required fields, and, when one is declared, an executable `entrypoint` inside `contents/`. This is the test of [§11.1](#s11.1), applied to whatever it just built.
+- An installer SHOULD check the result before declaring it installed: `app.toml` present at the root with valid required fields, and, when any are declared, each of those entry points present as an executable file inside `contents/`. This is the test of [§11.1](#s11.1), applied to whatever it just built.
 - In steady state the root holds `app.toml`, `contents/`, and whichever mutable directories exist. An installer MAY use temporary names in the root while swapping trees ([§7.1](#s7.1)); none may survive a completed install or upgrade.
-- An installer MUST preserve the executable bits and symlinks it finds in the tree, so that a declared `entrypoint` is an executable file inside `contents/`.
+- An installer MUST preserve the executable bits and symlinks it finds in the tree, so that every declared entry point is an executable file inside `contents/`.
 - There are **no install-time scripts**. First-run setup is the app's job.
 - Menu entries and MIME registration are out of scope. Hosts MAY derive them from `app.toml`; nothing requires it.
 
@@ -382,14 +384,14 @@ An app conforms if:
 
 1. Its root matches [§1.1](#s1.1) and contains `app.toml` and `contents/` per [§1.2](#s1.2).
 2. Its `app.toml` contains the required fields of [§2](#s2) with valid values, and `id` satisfies [§2.3](#s2.3).
-3. If it declares an `entrypoint`, that path resolves to an executable file inside `contents/`.
+3. If it declares `entry_points`, each of those paths resolves to an executable file inside `contents/`.
 4. It resolves paths per [§3](#s3) and uses storage per [§4](#s4).
-5. If it declares an `entrypoint`, it runs in the foreground and does not self-daemonize.
+5. Each of its entry points runs in the foreground and does not self-daemonize.
 6. It writes on its own initiative only inside its mutable directories ([§1.4](#s1.4)). Paths the user names at runtime are written as given and are not a conformance question.
 
 ### 11.2 The confinement test
 
-Make two fresh directories: an app root, holding the bundle's `app.toml` and `contents/`, and a `home/` holding one marker file. Set `APP_ROOT` to the root and `HOME` to `home/`, and give the app no outside path to write to. Run it once that way, and once with `$APP_ROOT` unset and through a symlink to its entrypoint, so that it must find the root from its own location ([§3](#s3)). Both runs MUST resolve to the same root. Afterwards the marker MUST be unchanged, and the two directories MUST hold nothing beyond what was put there.
+Make two fresh directories: an app root, holding the bundle's `app.toml` and `contents/`, and a `home/` holding one marker file. Set `APP_ROOT` to the root and `HOME` to `home/`, and give the app no outside path to write to. Run it once that way, and once with `$APP_ROOT` unset and through a symlink to one of its entry points, so that it must find the root from its own location ([§3](#s3)). Both runs MUST resolve to the same root. Afterwards the marker MUST be unchanged, and the two directories MUST hold nothing beyond what was put there.
 
 This is the mechanical statement of confinement, and the test that catches the `~/.<name>` habit. Because it measures what the app does on its own, a run in which an outside path is named proves nothing and does not belong here.
 
@@ -650,13 +652,13 @@ The words this specification uses in a particular sense, alphabetically. Each en
 | **Bundle** | An app root as distributed — `contents/` and its manifest — before an installer places it. |
 | **`cache/`** | Regenerable mutable directory. Deletable at any time without losing user data ([§4](#s4)). |
 | **Confinement** | Writing nothing outside the mutable directories and the paths the user names ([§1.4](#s1.4)). |
-| **`contents/`** | The immutable tree that ships. It exists, it is never written at runtime, and it holds the entrypoint ([§1.2](#s1.2)). |
+| **`contents/`** | The immutable tree that ships. It exists, it is never written at runtime, and it holds the entry points ([§1.2](#s1.2)). |
 | **`data/`** | Durable mutable directory. Survives upgrades and machine restarts, and is removed only on purge ([§4](#s4)). |
-| **Entrypoint** | The manifest field naming an executable inside `contents/`, run in the foreground ([§2.2](#s2.2)). |
-| **Host** | Software that runs or presents installed roots: a service manager, a launcher menu, a file manager, a listing tool. It launches the `entrypoint`, may relocate mutable directories ([§3.1](#s3.1)), and may draw integration from the manifest. Not the installer ([§11.3](#s11.3)). |
+| **Entry point** | One element of the manifest's `entry_points`: an executable inside `contents/`, run in the foreground ([§2.2](#s2.2)). |
+| **Host** | Software that runs or presents installed roots: a service manager, a launcher menu, a file manager, a listing tool. It launches an entry point, may relocate mutable directories ([§3.1](#s3.1)), and may draw integration from the manifest. Not the installer ([§11.3](#s11.3)). |
 | **`id`** | Lowercase, dot-separated identifier. It names the app root, is stable across versions, and is self-asserted rather than verified ([§2.3](#s2.3)). |
 | **Installer** | Software that produces a conforming app root. It accepts any source layout ([§6](#s6)). |
-| **Launcher** | The script an interpreted app ships at `entrypoint`. It finds the root, prepares the runtime, and `exec`s the interpreter ([§5.1](#s5.1)). |
+| **Launcher** | The script an interpreted app ships as an entry point. It finds the root, prepares the runtime, and `exec`s the interpreter ([§5.1](#s5.1)). |
 | **Manifest** | `app.toml`. TOML at the app root, describing the root. Its paths are relative to `contents/` ([§2](#s2)). |
 | **Mutable directory** | One of `data/`, `cache/`, and `run/`: the only places the app writes on its own initiative ([§4](#s4)). |
 | **Purge** | An uninstall that also removes `data/`. A plain uninstall keeps it ([§8](#s8)). |

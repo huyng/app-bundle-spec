@@ -549,7 +549,7 @@
 └── receipt.toml      <span class="t-c"># install record (optional); written by the installer</span></pre></figure>
 
     <div class="note">
-      <p><strong>The interiors of <code>contents/</code> and <code>data/</code> are conventions, not requirements.</strong> The files shown under each are only examples of a typical shape. Three facts about <code>contents/</code> are normative: it exists, nothing in it is written at runtime, and if <code>app.toml</code> declares an <code>entrypoint</code> that path resolves to an executable file inside it. The <code>bin/</code>, <code>lib/</code>, <code>resources/</code> split is the recommended shape for bundles that need it, and nothing outside the app may depend on it.</p>
+      <p><strong>The interiors of <code>contents/</code> and <code>data/</code> are conventions, not requirements.</strong> The files shown under each are only examples of a typical shape. Three facts about <code>contents/</code> are normative: it exists, nothing in it is written at runtime, and if <code>app.toml</code> declares <code>entry_points</code>, each of those paths resolves to an executable file inside it. The <code>bin/</code>, <code>lib/</code>, <code>resources/</code> split is the recommended shape for bundles that need it, and nothing outside the app may depend on it.</p>
     </div>
 
     <ul>
@@ -631,7 +631,7 @@
       <table>
         <thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead>
         <tbody>
-          <tr><td><code>entrypoint</code></td><td>string</td><td>Path to the executable, relative to <code>contents/</code>. MUST resolve to an executable file. It runs in the foreground (<a class="xref" href="#s5">§5</a>). A bundle that declares none is installed but has nothing runnable.</td></tr>
+          <tr><td><code>entry_points</code></td><td>array of strings</td><td>Executables, each a path relative to <code>contents/</code>. Each MUST resolve to an executable file, and each runs in the foreground (<a class="xref" href="#s5">§5</a>). No two may share a file name. A bundle that declares none, or an empty list, is installed but has nothing runnable.</td></tr>
           <tr><td><code>icon</code></td><td>string</td><td>Path to an icon, relative to <code>contents/</code>.</td></tr>
           <tr><td><code>description</code></td><td>string</td><td>Short description.</td></tr>
           <tr><td><code>license</code></td><td>string</td><td>SPDX license identifier.</td></tr>
@@ -639,6 +639,8 @@
         </tbody>
       </table>
     </div>
+
+    <p><code>entry_points</code> is a list rather than a single choice: one app may offer a daemon and a client, or a tool and a wrapper, and position in the list carries no preference. Each entry runs the same way (§5) and may be a native executable, a script with an interpreter directive, or a launcher (<a class="xref" href="#s5.1">§5.1</a>). File names MUST be unique across the list, because that is all a host presenting them has to tell them apart by.</p>
 
     <h3 id="s2.3">2.3 Identity (<code>id</code>)</h3>
 
@@ -654,21 +656,21 @@
     <figure class="code" data-lang="app.toml"><pre><code>id = "org.example.notepad"
 name = "Notepad"
 version = "1.2.0"
-entrypoint = "bin/notepad"
+entry_points = ["bin/notepad"]
 icon = "resources/icon.svg"</code></pre></figure>
 
     <figure class="code" data-lang="app.toml"><pre><code>id = "org.example.monitord"
 name = "monitord"
 version = "0.4.2"
-entrypoint = "bin/monitord"</code></pre></figure>
+entry_points = ["bin/monitord", "bin/monitorctl"]</code></pre></figure>
 
     <p>Both are confined.</p>
 
     <p>Both declare a <code>version</code> because they are installed roots. The same manifest in a source tree may leave the line out and let the installer fill it in.</p>
 
-    <p>The format does not distinguish app types. Desktop apps, command-line tools, and daemons use the same manifest and the same layout. How <code>entrypoint</code> is run — interactively, supervised, socket-activated — is outside this specification.</p>
+    <p>The format does not distinguish app types. Desktop apps, command-line tools, and daemons use the same manifest and the same layout. How an entry point is run — interactively, supervised, socket-activated — is outside this specification.</p>
 
-    <p><code>entrypoint</code> may be a native executable, a script with an interpreter directive, or a launcher that sets up an interpreted runtime and <code>exec</code>s the interpreter. The manifest does not distinguish these; the launcher is the sanctioned mechanism (<a class="xref" href="#s5.1">§5.1</a>).</p>
+    <p>An entry point may be a launcher that sets up an interpreted runtime and <code>exec</code>s the interpreter. The manifest does not distinguish that from a native executable; the launcher is the sanctioned mechanism (<a class="xref" href="#s5.1">§5.1</a>).</p>
 
     <h3 id="s2.5">2.5 The version is not a compatibility signal</h3>
 
@@ -676,7 +678,7 @@ entrypoint = "bin/monitord"</code></pre></figure>
 
     <h2 id="s3">3. Runtime path resolution</h2>
 
-    <p>The app root is derived, not configured. An installed app always knows where it is, because its entrypoint is inside <code>contents/</code> (<a class="xref" href="#s11.1">§11.1</a>): the root is the nearest ancestor of the entrypoint's own real location that holds <code>app.toml</code>. Nothing needs to be passed in and nothing needs to be compiled in.</p>
+    <p>The app root is derived, not configured. An installed app always knows where it is, because its entry points are inside <code>contents/</code> (<a class="xref" href="#s11.1">§11.1</a>): the root is the nearest ancestor of the entry point's own real location that holds <code>app.toml</code>. Nothing needs to be passed in and nothing needs to be compiled in.</p>
 
     <ol>
       <li><code>$APP_ROOT</code>, when set and non-empty, is the app root. The app MUST resolve symlinks and use the real path, and MUST fail with a clear message when that path holds no <code>app.toml</code>. An invented root would scatter the app's writes into an unrelated directory.</li>
@@ -701,7 +703,7 @@ entrypoint = "bin/monitord"</code></pre></figure>
       <table class="mono">
         <thead><tr><th scope="col">Variable</th><th scope="col">Sets</th><th scope="col">When unset</th></tr></thead>
         <tbody>
-          <tr><td><code>$APP_ROOT</code></td><td>the app root</td><td>derived from the entrypoint's real location (<a class="xref" href="#s3">§3</a>)</td></tr>
+          <tr><td><code>$APP_ROOT</code></td><td>the app root</td><td>derived from the entry point's real location (<a class="xref" href="#s3">§3</a>)</td></tr>
           <tr><td><code>$APP_DATA_DIR</code></td><td><code>data/</code></td><td><code>&lt;app-root&gt;/data/</code></td></tr>
           <tr><td><code>$APP_CACHE_DIR</code></td><td><code>cache/</code></td><td><code>&lt;app-root&gt;/cache/</code></td></tr>
           <tr><td><code>$APP_RUN_DIR</code></td><td><code>run/</code></td><td><code>&lt;app-root&gt;/run/</code></td></tr>
@@ -766,11 +768,11 @@ entrypoint = "bin/monitord"</code></pre></figure>
       <li><code>data_dir()</code>, <code>cache_dir()</code>, <code>run_dir()</code> — per <a class="xref" href="#s4">§4</a>, created on demand with the modes of <a class="xref" href="#s1.3">§1.3</a>.</li>
     </ul>
 
-    <p><code>entrypoint</code> runs in the foreground. Apps MUST NOT self-daemonize (no fork/setsid/double-fork).</p>
+    <p>Each entry point runs in the foreground. Apps MUST NOT self-daemonize (no fork/setsid/double-fork).</p>
 
     <h3 id="s5.1">5.1 Launchers</h3>
 
-    <p>An interpreted app ships a launcher at <code>entrypoint</code>. The launcher is a script with an interpreter directive, owned by the app, and is responsible for:</p>
+    <p>An interpreted app ships a launcher at one of its entry points. The launcher is a script with an interpreter directive, owned by the app, and is responsible for:</p>
 
     <ul>
       <li>deriving <code>APP_ROOT</code> from its own resolved path when it is not already set;</li>
@@ -790,9 +792,9 @@ entrypoint = "bin/monitord"</code></pre></figure>
     <ul>
       <li>The app's files go in <code>contents/</code>; the manifest goes at the root. Because manifest paths resolve relative to <code>contents/</code> (<a class="xref" href="#s2">§2</a>), a source tree whose manifest sits beside its files is installed by moving the manifest up to the root and the rest down into <code>contents/</code>. That is the only transform a minimal installer needs.</li>
       <li>An installer MAY generate fields the source tree could not know. <code>version</code> is the usual case: it is normally the revision that was installed (<a class="xref" href="#s2.1">§2.1</a>).</li>
-      <li>An installer SHOULD check the result before declaring it installed: <code>app.toml</code> present at the root with valid required fields, and, when one is declared, an executable <code>entrypoint</code> inside <code>contents/</code>. This is the test of <a class="xref" href="#s11.1">§11.1</a>, applied to whatever it just built.</li>
+      <li>An installer SHOULD check the result before declaring it installed: <code>app.toml</code> present at the root with valid required fields, and, when any are declared, each of those entry points present as an executable file inside <code>contents/</code>. This is the test of <a class="xref" href="#s11.1">§11.1</a>, applied to whatever it just built.</li>
       <li>In steady state the root holds <code>app.toml</code>, <code>contents/</code>, and whichever mutable directories exist. An installer MAY use temporary names in the root while swapping trees (<a class="xref" href="#s7.1">§7.1</a>); none may survive a completed install or upgrade.</li>
-      <li>An installer MUST preserve the executable bits and symlinks it finds in the tree, so that a declared <code>entrypoint</code> is an executable file inside <code>contents/</code>.</li>
+      <li>An installer MUST preserve the executable bits and symlinks it finds in the tree, so that every declared entry point is an executable file inside <code>contents/</code>.</li>
       <li>There are <strong>no install-time scripts</strong>. First-run setup is the app's job.</li>
       <li>Menu entries and MIME registration are out of scope. Hosts MAY derive them from <code>app.toml</code>; nothing requires it.</li>
     </ul>
@@ -940,15 +942,15 @@ at      = "2025-11-24T09:14:03Z"</code></pre></figure>
     <ol>
       <li>Its root matches <a class="xref" href="#s1.1">§1.1</a> and contains <code>app.toml</code> and <code>contents/</code> per <a class="xref" href="#s1.2">§1.2</a>.</li>
       <li>Its <code>app.toml</code> contains the required fields of <a class="xref" href="#s2">§2</a> with valid values, and <code>id</code> satisfies <a class="xref" href="#s2.3">§2.3</a>.</li>
-      <li>If it declares an <code>entrypoint</code>, that path resolves to an executable file inside <code>contents/</code>.</li>
+      <li>If it declares <code>entry_points</code>, each of those paths resolves to an executable file inside <code>contents/</code>.</li>
       <li>It resolves paths per <a class="xref" href="#s3">§3</a> and uses storage per <a class="xref" href="#s4">§4</a>.</li>
-      <li>If it declares an <code>entrypoint</code>, it runs in the foreground and does not self-daemonize.</li>
+      <li>Each of its entry points runs in the foreground and does not self-daemonize.</li>
       <li>It writes on its own initiative only inside its mutable directories (<a class="xref" href="#s1.4">§1.4</a>). Paths the user names at runtime are written as given and are not a conformance question.</li>
     </ol>
 
     <h3 id="s11.2">11.2 The confinement test</h3>
 
-    <p>Make two fresh directories: an app root, holding the bundle's <code>app.toml</code> and <code>contents/</code>, and a <code>home/</code> holding one marker file. Set <code>APP_ROOT</code> to the root and <code>HOME</code> to <code>home/</code>, and give the app no outside path to write to. Run it once that way, and once with <code>$APP_ROOT</code> unset and through a symlink to its entrypoint, so that it must find the root from its own location (<a class="xref" href="#s3">§3</a>). Both runs MUST resolve to the same root. Afterwards the marker MUST be unchanged, and the two directories MUST hold nothing beyond what was put there.</p>
+    <p>Make two fresh directories: an app root, holding the bundle's <code>app.toml</code> and <code>contents/</code>, and a <code>home/</code> holding one marker file. Set <code>APP_ROOT</code> to the root and <code>HOME</code> to <code>home/</code>, and give the app no outside path to write to. Run it once that way, and once with <code>$APP_ROOT</code> unset and through a symlink to one of its entry points, so that it must find the root from its own location (<a class="xref" href="#s3">§3</a>). Both runs MUST resolve to the same root. Afterwards the marker MUST be unchanged, and the two directories MUST hold nothing beyond what was put there.</p>
 
     <p>This is the mechanical statement of confinement, and the test that catches the <code>~/.&lt;name&gt;</code> habit. Because it measures what the app does on its own, a run in which an outside path is named proves nothing and does not belong here.</p>
 
@@ -1194,13 +1196,13 @@ dev: bundle
           <tr><td><strong>Bundle</strong></td><td>An app root as distributed — <code>contents/</code> and its manifest — before an installer places it.</td></tr>
           <tr><td><strong><code>cache/</code></strong></td><td>Regenerable mutable directory. Deletable at any time without losing user data (<a class="xref" href="#s4">§4</a>).</td></tr>
           <tr><td><strong>Confinement</strong></td><td>Writing nothing outside the mutable directories and the paths the user names (<a class="xref" href="#s1.4">§1.4</a>).</td></tr>
-          <tr><td><strong><code>contents/</code></strong></td><td>The immutable tree that ships. It exists, it is never written at runtime, and it holds the entrypoint (<a class="xref" href="#s1.2">§1.2</a>).</td></tr>
+          <tr><td><strong><code>contents/</code></strong></td><td>The immutable tree that ships. It exists, it is never written at runtime, and it holds the entry points (<a class="xref" href="#s1.2">§1.2</a>).</td></tr>
           <tr><td><strong><code>data/</code></strong></td><td>Durable mutable directory. Survives upgrades and machine restarts, and is removed only on purge (<a class="xref" href="#s4">§4</a>).</td></tr>
-          <tr><td><strong>Entrypoint</strong></td><td>The manifest field naming an executable inside <code>contents/</code>, run in the foreground (<a class="xref" href="#s2.2">§2.2</a>).</td></tr>
-          <tr><td><strong>Host</strong></td><td>Software that runs or presents installed roots: a service manager, a launcher menu, a file manager, a listing tool. It launches the <code>entrypoint</code>, may relocate mutable directories (<a class="xref" href="#s3.1">§3.1</a>), and may draw integration from the manifest. Not the installer (<a class="xref" href="#s11.3">§11.3</a>).</td></tr>
+          <tr><td><strong>Entry point</strong></td><td>One element of the manifest's <code>entry_points</code>: an executable inside <code>contents/</code>, run in the foreground (<a class="xref" href="#s2.2">§2.2</a>).</td></tr>
+          <tr><td><strong>Host</strong></td><td>Software that runs or presents installed roots: a service manager, a launcher menu, a file manager, a listing tool. It launches an entry point, may relocate mutable directories (<a class="xref" href="#s3.1">§3.1</a>), and may draw integration from the manifest. Not the installer (<a class="xref" href="#s11.3">§11.3</a>).</td></tr>
           <tr><td><strong><code>id</code></strong></td><td>Lowercase, dot-separated identifier. It names the app root, is stable across versions, and is self-asserted rather than verified (<a class="xref" href="#s2.3">§2.3</a>).</td></tr>
           <tr><td><strong>Installer</strong></td><td>Software that produces a conforming app root. It accepts any source layout (<a class="xref" href="#s6">§6</a>).</td></tr>
-          <tr><td><strong>Launcher</strong></td><td>The script an interpreted app ships at <code>entrypoint</code>. It finds the root, prepares the runtime, and <code>exec</code>s the interpreter (<a class="xref" href="#s5.1">§5.1</a>).</td></tr>
+          <tr><td><strong>Launcher</strong></td><td>The script an interpreted app ships as an entry point. It finds the root, prepares the runtime, and <code>exec</code>s the interpreter (<a class="xref" href="#s5.1">§5.1</a>).</td></tr>
           <tr><td><strong>Manifest</strong></td><td><code>app.toml</code>. TOML at the app root, describing the root. Its paths are relative to <code>contents/</code> (<a class="xref" href="#s2">§2</a>).</td></tr>
           <tr><td><strong>Mutable directory</strong></td><td>One of <code>data/</code>, <code>cache/</code>, and <code>run/</code>: the only places the app writes on its own initiative (<a class="xref" href="#s4">§4</a>).</td></tr>
           <tr><td><strong>Purge</strong></td><td>An uninstall that also removes <code>data/</code>. A plain uninstall keeps it (<a class="xref" href="#s8">§8</a>).</td></tr>
